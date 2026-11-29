@@ -1,4 +1,4 @@
-/* ERITH.IA — Aether Trust R28 dual-role adapter.
+/* ERITH.IA — Aether Trust dual-role adapter.
    Reuses existing Administrator cockpit. The local Bridge, not the URL/DOM,
    grants the effective role and endpoint capabilities. No trading actions.
    No background network polling. No secrets embedded in public files. */
@@ -7,13 +7,20 @@
   const ROOT = "http://127.0.0.1:8787";
   const ROLE_OWNER = "owner";
   const ROLE_OPERATOR = "operator";
+  // R32 RC3 policy: Operator may read private OKX state, but never gains
+  // Owner security/publishing/write capabilities and never gains trade/withdraw.
   const OWNER_ONLY = new Set([
-    "security.read", "book_mirror.publish", "oracle_evidence.publish",
+    "scanner.write", "security.read",
+    "book_mirror.publish", "book_mirror.read",
+    "oracle_evidence.publish", "oracle_evidence.read"
+  ]);
+  const OPERATOR_CAPABILITIES = new Set([
+    "history.read", "scanner.read", "atlas.run", "aerith.run", "chat.run",
+    "okx.instruments.read", "okx.status.read",
     "okx.account.read", "okx.orders.read", "okx.fills.read",
     "okx.fees.read", "okx.ledger.read", "okx.fee_type.read",
     "okx.order_gates.read"
   ]);
-  const OPERATOR_CAPABILITIES = new Set(["history.read","scanner.read","atlas.run","aerith.run","chat.run"]);
   const selectedDefault = new URL(location.href).searchParams.get("profile") === "yohan"
     ? ROLE_OPERATOR : ROLE_OWNER;
   let selected = selectedDefault;
@@ -24,6 +31,70 @@
     if (typeof atlasAccessSetStatus === "function") atlasAccessSetStatus(value, error ? "error" : "ok");
     else label("atlasAccessStatus", value);
   };
+
+
+  // Operator 40.6.720 RC3 compatibility overlay.
+  // The shared Operator runtime is still the 40.6.719 application body; this
+  // adapter upgrades only Bridge bearer handling to the .720 security rule:
+  // bearer in page RAM, legacy Bridge auth storage purged, no password replay.
+  const LEGACY_BRIDGE_AUTH_STORAGE_PREFIX = "agent_crypto_bridge_auth_";
+  let runtimeToken = "";
+  let runtimeExpires = "";
+  let runtimeCapabilities = [];
+
+  function purgeLegacyBridgeAuthStorage() {
+    try {
+      for (let index=sessionStorage.length-1; index>=0; index--) {
+        const key=String(sessionStorage.key(index) || "");
+        if (key.startsWith(LEGACY_BRIDGE_AUTH_STORAGE_PREFIX)) sessionStorage.removeItem(key);
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  function runtimeExpiryMs() {
+    const raw=String(runtimeExpires || "").trim();
+    if (!raw) return null;
+    const numeric=Number(raw);
+    if (Number.isFinite(numeric) && numeric > 0) {
+      if (numeric > 1e12) return numeric;
+      if (numeric > 1e9) return numeric * 1000;
+    }
+    const parsed=Date.parse(raw);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  function installVolatileBridgeAuth() {
+    purgeLegacyBridgeAuthStorage();
+    globalThis.atlasBridgeAuthToken = () => String(runtimeToken || "").trim();
+    globalThis.atlasBridgeAuthHeaders = () => runtimeToken ? {"Authorization":`Bearer ${runtimeToken}`} : {};
+    globalThis.atlasBridgeAuthRemember = payload => {
+      const token=String(payload?.token || "").trim();
+      if (!token) return false;
+      runtimeToken=token;
+      runtimeExpires=String(payload?.expires_at || "");
+      runtimeCapabilities=Array.isArray(payload?.capabilities) ? [...payload.capabilities] : [];
+      purgeLegacyBridgeAuthStorage();
+      return true;
+    };
+    globalThis.atlasBridgeAuthClear = () => {
+      runtimeToken="";
+      runtimeExpires="";
+      runtimeCapabilities=[];
+      purgeLegacyBridgeAuthStorage();
+      return true;
+    };
+    globalThis.atlasBridgeAuthExpiryMs = runtimeExpiryMs;
+    globalThis.atlasBridgeAuthCapabilities = () => [...runtimeCapabilities];
+    try {
+      globalThis.ErithOperatorBridgeSecurityPolicy = Object.freeze({
+        build:"40.6.720", bridge:"R32 RC3 / 1.9.26", backend:"1.4.6",
+        password_retained:false, bearer_storage:"PAGE_RAM_ONLY",
+        operator_private_okx_read:true, real_orders:false, withdrawals:false
+      });
+    } catch (_) {}
+    return true;
+  }
 
   async function request(path, { method="GET", body, token="", timeout=8000 }={}) {
     const controller = new AbortController();
@@ -73,7 +144,7 @@
     label("atlasAccessSubmit", selected === ROLE_OWNER
       ? "Déverrouiller Administrator" : "Déverrouiller Operator");
     const dialog = $("atlasAccessDialog");
-    if (dialog) dialog.dataset.aetherR28SelectedRole = selected;
+    if (dialog) dialog.dataset.aetherSelectedRole = selected;
     return selected;
   }
 
@@ -91,6 +162,7 @@
   }
 
   function bridgeApiAvailable() {
+    installVolatileBridgeAuth();
     return typeof atlasAccessSetSession === "function"
       && typeof atlasBridgeAuthRemember === "function"
       && typeof atlasV2ApplyMode === "function";
@@ -103,13 +175,13 @@
     try { bridge=await request("/auth/status", { timeout:3000 }); }
     catch { throw new Error("Bridge local inaccessible. Aucun accès privilégié n'a été accordé."); }
 
-    // R26 and earlier keep the existing Owner route; never grant Operator
-    // by selecting the Intermediate view without Bridge R28 role verification.
-    const r28 = Object.prototype.hasOwnProperty.call(bridge,"operator_configured");
-    if (!r28) {
+    // Bridges without role-aware status keep the existing Owner route; never grant
+    // Operator merely by selecting the Intermediate view.
+    const supportsOperatorAuth = Object.prototype.hasOwnProperty.call(bridge,"operator_configured");
+    if (!supportsOperatorAuth) {
       if (role === ROLE_OWNER && typeof atlasAccessSubmit === "function")
         return { legacyOwner:true };
-      throw new Error("Le Bridge local n'offre pas l'authentification Operator R28.");
+      throw new Error("Le Bridge local n'offre pas l'authentification Operator par rôle.");
     }
     // Preserve the existing browser Owner password gate in addition to the Bridge.
     // An Operator never receives or derives these browser Owner credentials.
@@ -126,7 +198,7 @@
       throw new Error("Owner non configuré sur ce poste. Configuration locale explicite requise.");
 
     const payload = await request("/auth/login", {
-      method:"POST", body:{role,secret,client:"aether-trust-r28"}
+      method:"POST", body:{role,secret,client:"aether-trust"}
     });
     const token=String(payload.token || "");
     if (payload.role !== role || token.length < 20)
@@ -163,7 +235,7 @@
       statusLine("Vérification du Bridge et des autorisations…");
       const check=await validateRole(role,secret,confirm);
       if (check.legacyOwner) {
-        // Preserve the pre-R28 Owner implementation on existing installations.
+        // Preserve the legacy Owner implementation on installations without role-aware auth.
         return await atlasAccessSubmit({preventDefault(){}});
       }
       const priorToken=typeof atlasBridgeAuthToken === "function" ? atlasBridgeAuthToken() : "";
@@ -175,10 +247,12 @@
         await request("/auth/logout", {method:"POST",body:{},token:check.payload.token,timeout:2200}).catch(()=>{});
         throw new Error("Impossible de conserver la session Bridge.");
       }
-      if (role === ROLE_OWNER && typeof atlasBridgeAuthEphemeralRemember406255 === "function")
-        atlasBridgeAuthEphemeralRemember406255(secret);
-      else if (typeof atlasBridgeAuthEphemeralClear406255 === "function")
-        atlasBridgeAuthEphemeralClear406255();
+      // SECURITY: the password is transaction-only.
+      // The Bridge token is already retained by app.js in page RAM; no password replay.
+      const secretInput = $("atlasAccessSecret");
+      const confirmInput = $("atlasAccessConfirm");
+      if (secretInput) secretInput.value = "";
+      if (confirmInput) confirmInput.value = "";
       atlasAccessSetSession(role);
       const mode=role === ROLE_OWNER ? "advanced" : "intermediate";
       if (typeof atlasV2WriteSetting === "function" && typeof ATLAS_V2_MODE_KEY !== "undefined")
@@ -192,7 +266,7 @@
       if (typeof atlasBridgeCapabilityRefresh === "function")
         void atlasBridgeCapabilityRefresh().catch(()=>{});
       if (role === ROLE_OWNER && typeof atlasBookMirrorBridgeReconcile === "function")
-        void atlasBookMirrorBridgeReconcile("dual-role-r28").catch(()=>{});
+        void atlasBookMirrorBridgeReconcile("dual-role").catch(()=>{});
       return true;
     } catch (error) {
       statusLine(String(error?.message || error || "Authentification refusée."),true);
@@ -207,6 +281,7 @@
   }
 
   function bind() {
+    installVolatileBridgeAuth();
     const dialog=$("atlasAccessDialog");
     const form=$("atlasAccessForm");
     const owner=$("atlasAccessOwnerProfile") || document.querySelector(".atlas-access-profiles article:first-child");
@@ -244,8 +319,10 @@
   if (document.readyState === "loading")
     document.addEventListener("DOMContentLoaded",bind,{once:true});
   else bind();
-  globalThis.ErithAetherTrustDualRoleR28 = Object.freeze({
-    version:"R28 DUAL ROLE", choose, login, validateRole,
-    selected:()=>selected, bridge_base:ROOT, no_real_orders:true
+  const api = Object.freeze({
+    choose, login, validateRole, installVolatileBridgeAuth,
+    selected:()=>selected, bridge_base:ROOT, no_real_orders:true, withdrawals:false
   });
+  globalThis.ErithAetherTrustDualRole = api;
+  globalThis.ErithAetherTrustDualRoleR28 = api; // compatibility alias only
 })();
