@@ -1,4 +1,4 @@
-name: Yohan Operator 40.6.509 + Control Center R19Y1
+name: Yohan Operator 40.6.720 + Aether Trust R32 RC3
 
 on:
   pull_request:
@@ -14,12 +14,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate Operator / R19Y1 Control Center contract
+      - name: Validate Operator / Aether Trust R32 RC3 contract
         run: python .github/scripts/yohan_operator_406509_guard.py
       - name: Validate JavaScript layers
         run: |
           node --check public/agent_crypto_erith_ia/administrator/js/yohan-operator-profile.js
           node --check public/agent_crypto_erith_ia/administrator/js/yohan-operator-bridge-client.js
+          node --check public/agent_crypto_erith_ia/administrator/js/aether-trust-r28-dual-role.js
           node --check public/agent_crypto_erith_ia/administrator/app.js
           node --check public/agent_crypto_erith_ia/administrator/js/graph-native-usd-406520.js
           node --check public/agent_crypto_erith_ia/administrator/js/graph-native-usd.js
