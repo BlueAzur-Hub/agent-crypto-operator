@@ -17,6 +17,17 @@
     withdrawals: false,
     publicSecretEmbedded: false
   });
+  function applyOperatorVersionTruth() {
+    const label = document.getElementById("atlasVersionTruthText");
+    if (label) label.textContent = "Operator 40.6.720 · Runtime 40.6.719";
+    const badge = document.getElementById("atlasV2ReleaseBadge");
+    if (badge) badge.textContent = "Agent-Crypto · Operator 40.6.720 · Runtime 40.6.719";
+    const footer = document.getElementById("footerRelease");
+    if (footer) footer.textContent = "Agent-Crypto @erith.IA · Operator 40.6.720 · Runtime 40.6.719 · Market Core 38.15.11";
+    try { document.title = "Agent-Crypto · Yoann Operator — 40.6.720"; } catch (_) {}
+    return true;
+  }
+
   function apply() {
     document.documentElement.dataset.yohanProfile = "operator";
     document.documentElement.dataset.yohanOperatorDelivery = "40.6.720";
@@ -26,6 +37,7 @@
       document.body.dataset.yohanProfile = "operator";
       document.body.dataset.yohanOperatorDelivery = "40.6.720";
     }
+    applyOperatorVersionTruth();
     try {
       document.dispatchEvent(new CustomEvent("erith:yohan-operator-profile-ready", {
         detail: { build: "40.6.720", shared_runtime: true, ui_reduction: false, authorization_granted: false, bridge: "1.9.26", backend: "1.4.6", read_only: true }
