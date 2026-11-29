@@ -8,7 +8,7 @@
   const ROLE = "operator";
 
   const currentToken = () => {
-    if (!globalThis.ErithAetherTrustDualRoleR28 ||
+    if (!globalThis.ErithAetherTrustDualRole ||
         typeof globalThis.atlasBridgeAuthToken !== "function") return "";
     try { return String(globalThis.atlasBridgeAuthToken() || ""); }
     catch (_) { return ""; }

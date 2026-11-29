@@ -3,7 +3,7 @@
   const PROFILE = Object.freeze({
     id: "yohan-operator",
     deliveryBuild: "40.6.720",
-    runtime: "canonical-master-shared",
+    runtime: "operator-40.6.720",
     sameAdministratorInterface: true,
     viewAndAuthorizationSeparated: true,
     hideProjects: false,
@@ -18,13 +18,14 @@
     publicSecretEmbedded: false
   });
   function applyOperatorVersionTruth() {
+    const version = "40.6.720";
     const label = document.getElementById("atlasVersionTruthText");
-    if (label) label.textContent = "Operator 40.6.720 · Runtime 40.6.719";
+    if (label) label.textContent = `Build ${version} · Operator`;
     const badge = document.getElementById("atlasV2ReleaseBadge");
-    if (badge) badge.textContent = "Agent-Crypto · Operator 40.6.720 · Runtime 40.6.719";
+    if (badge) badge.textContent = `Agent-Crypto · Build ${version} · Operator`;
     const footer = document.getElementById("footerRelease");
-    if (footer) footer.textContent = "Agent-Crypto @erith.IA · Operator 40.6.720 · Runtime 40.6.719 · Market Core 38.15.11";
-    try { document.title = "Agent-Crypto · Yoann Operator — 40.6.720"; } catch (_) {}
+    if (footer) footer.textContent = `Agent-Crypto @erith.IA · Build ${version} · Operator · Market Core 38.15.11`;
+    try { document.title = `Agent-Crypto · Yoann Operator — ${version}`; } catch (_) {}
     return true;
   }
 

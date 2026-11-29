@@ -1784,23 +1784,10 @@ const ATLAS_ACCESS_OPERATOR_ROLE = "operator"; // 40.4.140 — existing Intermed
 
 let atlasAccessPendingHash = "";
 
-/* 40.6.255 — BRIDGE AUTH CONTINUITY · EPHEMERAL SECRET ONLY.
-   The already-validated Administrator secret may live in JS memory for the
-   lifetime of this document so the existing Bridge supervisor can renew a
-   loopback session before expiry. It is never written to localStorage,
-   sessionStorage, IndexedDB, GitHub or any export, and is cleared on explicit
-   lock / role handoff. */
-let atlasBridgeAuthEphemeralSecret406255 = "";
-function atlasBridgeAuthEphemeralRemember406255(secret) {
-  const value = String(secret || "");
-  if (!value) return false;
-  atlasBridgeAuthEphemeralSecret406255 = value;
-  return true;
-}
-function atlasBridgeAuthEphemeralClear406255() {
-  atlasBridgeAuthEphemeralSecret406255 = "";
-  return true;
-}
+/* AETHER TRUST SECURITY — PASSWORD NEVER RETAINED.
+   The Administrator password exists only for the explicit login transaction.
+   Bridge sessions use bearer material in page RAM and do not require
+   password replay. */
 
 /* ============================================================
    40.4.61 — AETHER TRUST OPERATOR INTERACTION PRIORITY LOCK
@@ -2000,8 +1987,8 @@ async function atlasAccessSubmit(event) {
   if (atlasAccessSubmitBusy) return false;
   atlasAccessSubmitBusy = true;
   atlasAccessSetBusy(true);
-  const secret = String(document.getElementById("atlasAccessSecret")?.value || "");
-  const confirm = String(document.getElementById("atlasAccessConfirm")?.value || "");
+  let secret = String(document.getElementById("atlasAccessSecret")?.value || "");
+  let confirm = String(document.getElementById("atlasAccessConfirm")?.value || "");
   const config = atlasAccessReadConfig();
   const configured = !!config?.profiles?.owner?.hash;
 
@@ -2041,7 +2028,6 @@ async function atlasAccessSubmit(event) {
       }
     }
 
-    atlasBridgeAuthEphemeralRemember406255(secret);
     atlasAccessSetStatus("Mot de passe local validé · vérification Bridge…");
     try {
       atlasAccessPortalState("atlasAccessBridgeState","VÉRIFICATION…","warn");
@@ -2051,8 +2037,16 @@ async function atlasAccessSubmit(event) {
     // Let Firefox paint the acknowledged local validation before network/auth work.
     await new Promise(resolve => requestAnimationFrame(resolve));
     const bridgeAuth = await atlasBridgeAuthLogin(secret);
+    // Drop the last application password reference immediately after login.
+    // JavaScript cannot guarantee physical zeroisation of engine internals, but
+    // the application keeps no reusable password reference after this point.
+    secret = "";
+    confirm = "";
+    const secretInput = document.getElementById("atlasAccessSecret");
+    const confirmInput = document.getElementById("atlasAccessConfirm");
+    if (secretInput) secretInput.value = "";
+    if (confirmInput) confirmInput.value = "";
     if (bridgeAuth.reachable && !bridgeAuth.ok) {
-      atlasBridgeAuthEphemeralClear406255();
       atlasAccessSetStatus(bridgeAuth.payload?.error || "Bridge : authentification Administrator refusée.", "error");
       atlasAccessSubmitBusy = false;
       atlasAccessSetBusy(false);
@@ -2115,7 +2109,6 @@ function atlasAccessLock() {
     if (storedReturnMode === "intermediate") returnMode = "intermediate";
     sessionStorage.removeItem(ATLAS_ACCESS_RETURN_MODE_KEY);
   } catch {}
-  atlasBridgeAuthEphemeralClear406255();
   void atlasBridgeAuthLogout();
   atlasAccessClearSession();
   atlasAccessPendingHash = "";
@@ -2132,7 +2125,6 @@ function atlasAccessEnterOperator(event) {
   try { event?.stopPropagation?.(); } catch (_) {}
 
   atlasOperatorPriorityAcquire("aether-trust-operator");
-  atlasBridgeAuthEphemeralClear406255();
   // This is the already-existing local Operator/Intermediate role, not a second cockpit.
   // Keep owner authentication semantics untouched: atlasAccessIsAuthorized() remains owner-only.
   atlasAccessSetSession(ATLAS_ACCESS_OPERATOR_ROLE);
@@ -2731,10 +2723,10 @@ function atlasCurrentRenderBanner(state = atlasCurrentStateRead()) {
     const liveNote = state.live_changed_since_current
       ? " · marché live plus récent disponible, analyse CURRENT conservée jusqu’à une nouvelle relance opérateur"
       : " · snapshot analysé figé";
-    banner.innerHTML = `<b>Analyse CURRENT</b> · Atlas 4/4 + NØX + Aerith cohérents · ${String(state.fingerprint || "").slice(0,18)}…${liveNote}${localComputeOff ? " · ce poste est en lecture seule" : ""}`;
+    banner.innerHTML = `<b>Analyse CURRENT</b> · Atlas 4/4 + NØX + Aerith cohérents · ${escapeHtml(String(state.fingerprint || "").slice(0,18))}…${liveNote}${localComputeOff ? " · ce poste est en lecture seule" : ""}`;
     banner.style.borderColor = "rgba(76,220,160,.55)";
   } else if (status === "ATLAS_RUNNING") {
-    banner.innerHTML = `<b>Analyse automatique</b> · Atlas ${Number(state.completed || 0)}/4 · snapshot figé ${String(state.fingerprint || "").slice(0,18)}… · supervision Bridge + chaîne active en arrière-plan`;
+    banner.innerHTML = `<b>Analyse automatique</b> · Atlas ${Number(state.completed || 0)}/4 · snapshot figé ${escapeHtml(String(state.fingerprint || "").slice(0,18))}… · supervision Bridge + chaîne active en arrière-plan`;
     banner.style.borderColor = "rgba(82,190,255,.55)";
   } else if (status === "ATLAS_4_4_READY" || status === "NOX_READY") {
     banner.innerHTML = `<b>Atlas 4/4 prêt</b> · NØX vérifié · Aerith prépare la synthèse courante.`;
@@ -2746,7 +2738,7 @@ function atlasCurrentRenderBanner(state = atlasCurrentStateRead()) {
     banner.innerHTML = `<b>Analyse courante non remplacée</b> · ${atlasLocalEscapeHtml(state.reason || "erreur locale")} · ancien résultat conservé comme historique.`;
     banner.style.borderColor = "rgba(255,110,110,.65)";
   } else if (status === "PENDING_ANALYSIS") {
-    banner.innerHTML = `<b>Snapshot qualifié · analyse autorisée</b> · prix ${Number(state.price_count || 0)}/${Number(state.expected_count || 5)} · Binance directes ${Number(state.direct_count || 0)}/${Number(state.expected_count || 5)} · dérivées ${Number(state.derived_count || 0)} · lancement Atlas automatique · ${String(state.fingerprint || "").slice(0,18)}…`;
+    banner.innerHTML = `<b>Snapshot qualifié · analyse autorisée</b> · prix ${Number(state.price_count || 0)}/${Number(state.expected_count || 5)} · Binance directes ${Number(state.direct_count || 0)}/${Number(state.expected_count || 5)} · dérivées ${Number(state.derived_count || 0)} · lancement Atlas automatique · ${escapeHtml(String(state.fingerprint || "").slice(0,18))}…`;
     banner.style.borderColor = "rgba(76,220,160,.72)";
   } else if (status === "WAITING_STABLE_5_5") {
     const age = Math.min(
@@ -7200,7 +7192,7 @@ function atlasExternalChartTooltip(context) {
   const qualifiedTooltipTitle = retained
     ? `${tooltipTitle} · ${retained.requested} DEMANDÉ · HISTORIQUE ${retained.visible} CONSERVÉ`
     : tooltipTitle;
-  node.innerHTML = `<div class="atlas-chart-tooltip-date">${qualifiedTooltipTitle}</div>${body}`;
+  node.innerHTML = `<div class="atlas-chart-tooltip-date">${escapeHtml(qualifiedTooltipTitle)}</div>${body}`;
   // Display currency is NOT the currency of a historical series.
   // The legacy graph-native USD decorator yields when app.js owns this
   // historical board. Without this handshake, it replaces EUR historical
@@ -27311,7 +27303,7 @@ function atlasLocalBridgeAutoTick(reason = "interval") {
   atlasLocalBridgeProbeInFlight = true;
 
   Promise.resolve()
-    .then(() => atlasBridgeAuthMaybeRenew406255(reason))
+    .then(() => atlasBridgeAuthEnsureSession(reason))
     .catch(() => false)
     .then(() => atlasLocalBridgeProbe({ silent: true, reason }))
     .catch(() => null)
@@ -27821,7 +27813,7 @@ function atlasLocalDialogueSetBusy(busy, message = "") {
    The existing pending CURRENT owner survives auth loss and post-auth rearm.
 */
 function atlasBridgeAuthExpiryMs(){
-  let raw="";try{raw=String(sessionStorage.getItem(ATLAS_BRIDGE_AUTH_40375_EXPIRES_KEY)||"").trim();}catch(_){}
+  const raw=String(atlasBridgeAuthRuntimeExpires||"").trim();
   if(!raw)return null;
   const numeric=Number(raw);
   if(Number.isFinite(numeric)&&numeric>0){
@@ -27851,20 +27843,20 @@ function atlasAtlasStateTruth(snapshot,completed=0,auth="OK",detail=""){
   try{document.documentElement.dataset.atlasStateTruth=auth==="OK"?"ready":"auth-required";}catch(_){}
   return line;
 }
-const ATLAS_BRIDGE_AUTH_OPERATOR_INTENT_WINDOW_406256_MS = 15 * 1000;
-function atlasBridgeAuthOperatorIntentRecent406256(){
+const ATLAS_BRIDGE_AUTH_OPERATOR_INTENT_WINDOW_MS = 15 * 1000;
+function atlasBridgeAuthOperatorIntentRecent(){
   try{
     if(document.visibilityState!=="visible")return false;
     if(typeof document.hasFocus==="function"&&!document.hasFocus())return false;
     if(navigator.userActivation&&navigator.userActivation.hasBeenActive!==true)return false;
     const last=Number(atlasAudienceState?.lastActivityAt||0);
-    return Number.isFinite(last)&&last>0&&(Date.now()-last)<=ATLAS_BRIDGE_AUTH_OPERATOR_INTENT_WINDOW_406256_MS;
+    return Number.isFinite(last)&&last>0&&(Date.now()-last)<=ATLAS_BRIDGE_AUTH_OPERATOR_INTENT_WINDOW_MS;
   }catch(_){return false;}
 }
 function atlasBridgeAuthRequireTrust(reason="bridge-auth-required",pendingHash="#local-ai-hub",error=null,options={}){
   const explicitInteractive=options?.interactive===true;
   const explicitPassive=options?.interactive===false;
-  const interactive=explicitInteractive||(!explicitPassive&&atlasBridgeAuthOperatorIntentRecent406256());
+  const interactive=explicitInteractive||(!explicitPassive&&atlasBridgeAuthOperatorIntentRecent());
 
   atlasBridgeAuthClear();
   atlasLocalReportsState.authBlocked404273=true;
@@ -27935,7 +27927,7 @@ function atlasLocalBridgeRequestFailureKind(error) {
 function atlasLocalBridgeRequestFailure(error, path = "") {
   const kind = atlasLocalBridgeRequestFailureKind(error);
   if (kind === "auth") {
-    atlasBridgeAuthRequireTrust(`protected-route:${String(path||"unknown")}`,"#local-ai-hub",error,{interactive:atlasBridgeAuthOperatorIntentRecent406256()});
+    atlasBridgeAuthRequireTrust(`protected-route:${String(path||"unknown")}`,"#local-ai-hub",error,{interactive:atlasBridgeAuthOperatorIntentRecent()});
     return kind;
   }
   if (!["timeout", "offline"].includes(kind)) return kind;
@@ -27961,7 +27953,7 @@ async function atlasLocalBridgeRequest(path, payload, timeoutMs = ATLAS_LOCAL_BR
     throw error;
   }
   if (atlasAccessIsAuthorized() && !atlasBridgeAuthLocalState().valid) {
-    try { await atlasBridgeAuthMaybeRenew406255(`protected-route:${String(path || "unknown")}`); } catch (_) {}
+    try { await atlasBridgeAuthEnsureSession(`protected-route:${String(path || "unknown")}`); } catch (_) {}
   }
   if (atlasAccessIsAuthorized() && !atlasBridgeAuthLocalState().valid) {
     const error = new Error("Authentification Administrator Bridge requise.");
@@ -28949,7 +28941,7 @@ async function atlasLocalReportsRunAll(options = {}) {
     return false;
   }
   if (!atlasBridgeAuthLocalState().valid) {
-    try { await atlasBridgeAuthMaybeRenew406255("atlas-preflight"); } catch (_) {}
+    try { await atlasBridgeAuthEnsureSession("atlas-preflight"); } catch (_) {}
   }
   if (!atlasBridgeAuthLocalState().valid) {
     atlasBridgeAuthRequireTrust("atlas-preflight","#local-ai-hub",null,{interactive:options?.automatic!==true});
@@ -38066,7 +38058,7 @@ function strategyAApplyHumanReadability(){
     const confidence=Number.isFinite(Number(p?.oracle?.confidence))?`${Number(p.oracle.confidence)}/100`:"—";
     const decision=String(p?.status||s.phase||"OFF").replaceAll("_"," ");
     out.classList.add("strategy-a-auto-readable-404267");
-    out.innerHTML=`<div class="strategy-a-auto-kpi"><span>État</span><b>${strategyAHumanPhaseLabel(s.phase)}</b></div><div class="strategy-a-auto-kpi"><span>Décision</span><b>${decision}</b></div><div class="strategy-a-auto-kpi"><span>Oracle</span><b>${regime} · ${confidence}</b></div><div class="strategy-a-auto-kpi"><span>Prochain contrôle</span><b>${next}</b></div><div class="strategy-a-auto-kpi"><span>Cycles</span><b>${Number(s.cycles||0)}</b></div><div class="strategy-a-auto-kpi"><span>NO TRADE</span><b>${Number(s.no_trade||0)}</b></div><div class="strategy-a-auto-kpi"><span>Ouverts</span><b>${Number(s.opened||0)}</b></div><div class="strategy-a-auto-kpi"><span>Clôturés</span><b>${Number(s.closed||0)}</b></div><div class="strategy-a-auto-reason"><span>Pourquoi ?</span><b>${String(s.last_action||"Aucune action enregistrée.")}</b></div>`;
+    out.innerHTML=`<div class="strategy-a-auto-kpi"><span>État</span><b>${escapeHtml(strategyAHumanPhaseLabel(s.phase))}</b></div><div class="strategy-a-auto-kpi"><span>Décision</span><b>${escapeHtml(decision)}</b></div><div class="strategy-a-auto-kpi"><span>Oracle</span><b>${escapeHtml(regime)} · ${escapeHtml(confidence)}</b></div><div class="strategy-a-auto-kpi"><span>Prochain contrôle</span><b>${escapeHtml(next)}</b></div><div class="strategy-a-auto-kpi"><span>Cycles</span><b>${Number(s.cycles||0)}</b></div><div class="strategy-a-auto-kpi"><span>NO TRADE</span><b>${Number(s.no_trade||0)}</b></div><div class="strategy-a-auto-kpi"><span>Ouverts</span><b>${Number(s.opened||0)}</b></div><div class="strategy-a-auto-kpi"><span>Clôturés</span><b>${Number(s.closed||0)}</b></div><div class="strategy-a-auto-reason"><span>Pourquoi ?</span><b>${escapeHtml(String(s.last_action||"Aucune action enregistrée."))}</b></div>`;
   }
   return true;
 }
@@ -51980,7 +51972,7 @@ function exchangePlanPayload() { return { primary_reference: { exchange: "Kraken
 
 function atlasMarketOpenSources(coin){if(!coin?.id)return;atlasSelectMarketCoin(coin);if($("analyste")?.classList.contains("detail-collapsed"))$("detailPanelRail")?.click();const d=$("source-dock");if(d){d.open=true;atlasEnsureSourceDock(coin,{force:false});d.scrollIntoView({behavior:"smooth",block:"center"});}}
 
-function renderSourceGrid() { atlasRenderDiagnostics(); if (!els.sourceGrid) { renderSourceDiagnostic(); return; } if (!state.sourceStatus.length) { els.sourceGrid.innerHTML = liveSources.map(s => `<div class="source-item"><strong>${s.name}</strong><span>${s.kind}</span><span>En attente</span></div>` ).join(""); renderSourceDiagnostic(); return; } els.sourceGrid.innerHTML = state.sourceStatus.map(s => `<div class="source-item ${s.status === "OK" ? "ok" : ["BACKEND", "SECOURS"].includes(s.status) ? "warn" : "fail"}"> <strong>${s.name}</strong> <span>${s.kind}</span> <span>${s.status}${s.ms ? ` · ${s.ms} ms` : ""}</span> <span>${escapeHtml(s.detail || "")}</span> </div>` ).join(""); renderSourceDiagnostic();
+function renderSourceGrid() { atlasRenderDiagnostics(); if (!els.sourceGrid) { renderSourceDiagnostic(); return; } if (!state.sourceStatus.length) { els.sourceGrid.innerHTML = liveSources.map(s => `<div class="source-item"><strong>${escapeHtml(s.name)}</strong><span>${escapeHtml(s.kind)}</span><span>En attente</span></div>` ).join(""); renderSourceDiagnostic(); return; } els.sourceGrid.innerHTML = state.sourceStatus.map(s => `<div class="source-item ${s.status === "OK" ? "ok" : ["BACKEND", "SECOURS"].includes(s.status) ? "warn" : "fail"}"> <strong>${escapeHtml(s.name)}</strong> <span>${escapeHtml(s.kind)}</span> <span>${escapeHtml(s.status)}${Number.isFinite(Number(s.ms)) && Number(s.ms) > 0 ? ` · ${Number(s.ms)} ms` : ""}</span> <span>${escapeHtml(s.detail || "")}</span> </div>` ).join(""); renderSourceDiagnostic();
 }
 
 
@@ -65316,13 +65308,32 @@ queueMicrotask(() => {
    operator secret enrolls/authenticates the Ryzen Bridge over loopback.
    Bridge session tokens are sessionStorage-only and never written to GitHub.
    ============================================================ */
-const ATLAS_BRIDGE_AUTH_40375_TOKEN_KEY="agent_crypto_bridge_auth_40375_token";
-const ATLAS_BRIDGE_AUTH_40375_EXPIRES_KEY="agent_crypto_bridge_auth_40375_expires";
-const ATLAS_BRIDGE_AUTH_40375_CAPS_KEY="agent_crypto_bridge_auth_40375_caps";
+const ATLAS_BRIDGE_AUTH_LEGACY_STORAGE_PREFIX="agent_crypto_bridge_auth_";
+const ATLAS_BRIDGE_SECURITY_POLICY=Object.freeze({
+  password_retained:false,browser_registration:false,
+  bearer_storage:"PAGE_RAM_ONLY",bridge_session_policy:"persistent_until_logout_or_bridge_stop",
+  bridge_restart_requires_reauth:true,page_reload_requires_bridge_reauth:true,real_orders:false
+});
+try{globalThis.ErithAetherSecurityPolicy=ATLAS_BRIDGE_SECURITY_POLICY;}catch(_){}
 
-function atlasBridgeAuthToken(){
-  try{return String(sessionStorage.getItem(ATLAS_BRIDGE_AUTH_40375_TOKEN_KEY)||"").trim();}catch(_){return "";}
+/* Bridge bearer material is volatile page RAM only.
+   Reload/close destroys the browser copy. Bridge stop/restart destroys the
+   server-side session. Legacy browser-stored Bridge credentials are purged. */
+let atlasBridgeAuthRuntimeToken="";
+let atlasBridgeAuthRuntimeExpires="";
+let atlasBridgeAuthRuntimeCapabilities=[];
+function atlasBridgeAuthPurgeLegacyStorage(){
+  try{
+    for(let index=sessionStorage.length-1;index>=0;index--){
+      const key=String(sessionStorage.key(index)||"");
+      if(key.startsWith(ATLAS_BRIDGE_AUTH_LEGACY_STORAGE_PREFIX))sessionStorage.removeItem(key);
+    }
+  }catch(_){}
+  return true;
 }
+atlasBridgeAuthPurgeLegacyStorage();
+
+function atlasBridgeAuthToken(){ return String(atlasBridgeAuthRuntimeToken||"").trim(); }
 function atlasBridgeAuthHeaders(){
   const token=atlasBridgeAuthToken();
   return token?{"Authorization":`Bearer ${token}`}:{ };
@@ -65330,19 +65341,17 @@ function atlasBridgeAuthHeaders(){
 function atlasBridgeAuthRemember(payload){
   const token=String(payload?.token||"").trim();
   if(!token)return false;
-  try{
-    sessionStorage.setItem(ATLAS_BRIDGE_AUTH_40375_TOKEN_KEY,token);
-    sessionStorage.setItem(ATLAS_BRIDGE_AUTH_40375_EXPIRES_KEY,String(payload?.expires_at||""));
-    sessionStorage.setItem(ATLAS_BRIDGE_AUTH_40375_CAPS_KEY,JSON.stringify(payload?.capabilities||[]));
-  }catch(_){return false;}
+  atlasBridgeAuthRuntimeToken=token;
+  atlasBridgeAuthRuntimeExpires=String(payload?.expires_at||"");
+  atlasBridgeAuthRuntimeCapabilities=Array.isArray(payload?.capabilities)?[...payload.capabilities]:[];
+  atlasBridgeAuthPurgeLegacyStorage();
   return true;
 }
 function atlasBridgeAuthClear(){
-  try{
-    sessionStorage.removeItem(ATLAS_BRIDGE_AUTH_40375_TOKEN_KEY);
-    sessionStorage.removeItem(ATLAS_BRIDGE_AUTH_40375_EXPIRES_KEY);
-    sessionStorage.removeItem(ATLAS_BRIDGE_AUTH_40375_CAPS_KEY);
-  }catch(_){}
+  atlasBridgeAuthRuntimeToken="";
+  atlasBridgeAuthRuntimeExpires="";
+  atlasBridgeAuthRuntimeCapabilities=[];
+  atlasBridgeAuthPurgeLegacyStorage();
 }
 async function atlasBridgeAuthFetch(path,options={},timeoutMs=3500){
   const controller=new AbortController();
@@ -65363,8 +65372,10 @@ async function atlasBridgeAuthLogin(secret){
   const status=await atlasBridgeAuthFetch("/auth/status",{method:"GET"},2600);
   if(!status.reachable)return status;
   if(!status.ok)return {...status,error:new Error(status.payload?.error||"Bridge auth status refusé")};
-  const endpoint=status.payload?.configured?"/auth/login":"/auth/register";
-  const result=await atlasBridgeAuthFetch(endpoint,{
+  if(status.payload?.configured!==true){
+    return {...status,ok:false,payload:{...(status.payload||{}),local_setup_required:true},error:new Error("Owner non configuré. Configuration locale via Aether Trust Control Center requise.")};
+  }
+  const result=await atlasBridgeAuthFetch("/auth/login",{
     method:"POST",
     headers:{"Content-Type":"application/json; charset=utf-8"},
     body:JSON.stringify({secret:String(secret||""),role:"owner",client:"administrator"})
@@ -65372,39 +65383,10 @@ async function atlasBridgeAuthLogin(secret){
   if(result.ok)atlasBridgeAuthRemember(result.payload);
   return result;
 }
-const ATLAS_BRIDGE_AUTH_RENEW_WINDOW_406255_MS = 5 * 60 * 1000;
-let atlasBridgeAuthRenewInFlight406255 = null;
-
-async function atlasBridgeAuthMaybeRenew406255(reason = "bridge-supervision") {
+async function atlasBridgeAuthEnsureSession(reason = "bridge-supervision") {
   if (!atlasAccessIsAuthorized() || !atlasDeviceComputeAllowed()) return false;
-  const secret = String(atlasBridgeAuthEphemeralSecret406255 || "");
-  if (!secret) return false;
-
-  const auth = atlasBridgeAuthLocalState();
-  const expiresAt = Number(auth?.expires_at_ms);
-  const remainingMs = Number.isFinite(expiresAt) ? expiresAt - Date.now() : Infinity;
-  const due = !auth?.token_present || auth?.expired === true || remainingMs <= ATLAS_BRIDGE_AUTH_RENEW_WINDOW_406255_MS;
-  if (!due) return false;
-  if (atlasBridgeAuthRenewInFlight406255) return atlasBridgeAuthRenewInFlight406255;
-
-  atlasBridgeAuthRenewInFlight406255 = (async () => {
-    const result = await atlasBridgeAuthLogin(secret);
-    if (result?.ok) {
-      try { atlasBridgeAuthRecoveryResolved(); } catch (_) {}
-      try {
-        document.dispatchEvent(new CustomEvent("agentcrypto:bridge-auth-renewed", {
-          detail: { reason: String(reason || "bridge-supervision"), expires_at: result?.payload?.expires_at || null }
-        }));
-      } catch (_) {}
-      return true;
-    }
-    if (result?.reachable && !result?.ok) atlasBridgeAuthEphemeralClear406255();
-    return false;
-  })().finally(() => {
-    atlasBridgeAuthRenewInFlight406255 = null;
-  });
-
-  return atlasBridgeAuthRenewInFlight406255;
+  // No password is retained or replayed. A missing token requires Aether Trust.
+  return atlasBridgeAuthLocalState().valid === true;
 }
 
 async function atlasBridgeAuthLogout(){
@@ -65414,9 +65396,7 @@ async function atlasBridgeAuthLogout(){
   try{await atlasBridgeAuthFetch("/auth/logout",{method:"POST",headers:{"Content-Type":"application/json; charset=utf-8","Authorization":`Bearer ${token}`},body:"{}"},2200);}catch(_){}
   return true;
 }
-function atlasBridgeAuthCapabilities(){
-  try{const rows=JSON.parse(sessionStorage.getItem(ATLAS_BRIDGE_AUTH_40375_CAPS_KEY)||"[]");return Array.isArray(rows)?rows:[];}catch(_){return [];}
-}
+function atlasBridgeAuthCapabilities(){ return Array.isArray(atlasBridgeAuthRuntimeCapabilities)?[...atlasBridgeAuthRuntimeCapabilities]:[]; }
 function atlasBridgeAuthStatusText(){
   if(!atlasDeviceComputeAllowed())return "Book · aucun Bridge local";
   return atlasBridgeAuthLocalState().valid?"Bridge · session Administrator authentifiée":"Bridge · session Administrator non authentifiée";
@@ -65430,13 +65410,13 @@ async function atlasBridgeCapabilityRefresh(){
   if(!token||!atlasDeviceComputeAllowed())return [];
   const result=await atlasBridgeAuthFetch("/capabilities",{method:"GET",headers:{...atlasBridgeAuthHeaders()}},2800);
   if(!result.ok)return [];
-  try{sessionStorage.setItem(ATLAS_BRIDGE_AUTH_40375_CAPS_KEY,JSON.stringify(result.payload?.capabilities||[]));}catch(_){}
-  return result.payload?.capabilities||[];
+  atlasBridgeAuthRuntimeCapabilities=Array.isArray(result.payload?.capabilities)?[...result.payload.capabilities]:[];
+  return [...atlasBridgeAuthRuntimeCapabilities];
 }
 function atlasBridgeCapabilityHas(name){return atlasBridgeAuthCapabilities().includes(String(name||""));}
-const atlasBridgeAuthRemember40375Base=atlasBridgeAuthRemember;
-atlasBridgeAuthRemember=function atlasBridgeAuthRemember4037540376(payload){
-  const ok=atlasBridgeAuthRemember40375Base(payload);
+const atlasBridgeAuthRememberBase=atlasBridgeAuthRemember;
+atlasBridgeAuthRemember=function atlasBridgeAuthRememberWithRefresh(payload){
+  const ok=atlasBridgeAuthRememberBase(payload);
   if(ok)queueMicrotask(()=>void atlasBridgeCapabilityRefresh());
   return ok;
 };
