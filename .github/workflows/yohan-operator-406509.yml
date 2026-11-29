@@ -20,7 +20,6 @@ jobs:
         run: |
           node --check public/agent_crypto_erith_ia/administrator/app.js
           node --check public/agent_crypto_erith_ia/administrator/js/aether-trust-dual-role.js
-          node --check public/agent_crypto_erith_ia/administrator/js/aether-trust-r28-dual-role.js
           node --check public/agent_crypto_erith_ia/administrator/js/yohan-operator-profile.js
           node --check public/agent_crypto_erith_ia/administrator/js/yohan-operator-bridge-client.js
       - name: Verify Phase B read-only Market and Scanner compatibility
