@@ -8,7 +8,7 @@ operator=(base/'operator')
 app=(admin/'app.js').read_text(encoding='utf-8')
 index=(admin/'index.html').read_text(encoding='utf-8')
 aether=(admin/'js'/'aether-trust-dual-role.js').read_text(encoding='utf-8')
-legacy=(admin/'js'/'aether-trust-r28-dual-role.js').read_text(encoding='utf-8')
+legacy_path=(admin/'js'/'aether-trust-r28-dual-role.js')
 profile=(admin/'js'/'yohan-operator-profile.js').read_text(encoding='utf-8')
 client=(admin/'js'/'yohan-operator-bridge-client.js').read_text(encoding='utf-8')
 yoann=(admin/'yoann.html').read_text(encoding='utf-8')
@@ -20,7 +20,7 @@ checks={
  'operator_release_720': op.get('build')=='40.6.720' and op.get('interface_build')=='40.6.720',
  'single_visible_version': '40.6.719' not in index and '40.6.719' not in profile and '40.6.719' not in yoann and '40.6.719' not in opindex,
  'stable_aether_path': './js/aether-trust-dual-role.js' in index and 'aether-trust-r28' not in index.lower(),
- 'legacy_aether_neutralized': 'intentionally executes no code' in legacy and 'fetch(' not in legacy,
+ 'legacy_aether_removed': not legacy_path.exists(),
  'stable_aether_symbols': 'ErithAetherTrustDualRole' in aether and 'R28' not in aether and 'r28' not in aether,
  'client_uses_stable_api': 'ErithAetherTrustDualRole' in client and 'R28' not in client and 'request("/auth/login"' not in client and 'request("/auth/register"' not in client,
  'password_not_retained': 'atlasBridgeAuthEphemeralSecret406255' not in app and 'atlasBridgeAuthEphemeralRemember406255' not in app,
