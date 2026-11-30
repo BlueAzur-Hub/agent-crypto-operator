@@ -1,10 +1,10 @@
-/* Agent-Crypto Trader · Compte OKX réel · READ ONLY via Aether Trust / Bridge 8787. */
+/* Agent-Crypto Trader Operator 40.6.720 · Compte OKX réel · READ ONLY.
+   Standalone Aether Trust login uses role=operator. Password is transaction-only;
+   Bridge bearer is kept in page RAM only. No Administrator grant, no orders. */
 (()=>{
 "use strict";
 const PANEL_ID="traderOkxAccountPanel";
 const STYLE_ID="traderOkxAccountStyle";
-const TOKEN_KEY="agent_crypto_bridge_owner_token_v1";
-const ROLE_KEY="agent_crypto_local_access_session_v1";
 const BRIDGE="http://127.0.0.1:8787";
 const AUTO_REFRESH_MS=60000;
 const LEDGER_REFRESH_MS=300000;
@@ -33,9 +33,51 @@ let entryInFlight=null;
 const panel=()=>document.getElementById(PANEL_ID);
 const q=(name)=>panel()?.querySelector(`[data-okx-${name}]`)||null;
 const text=(name,value)=>{const el=q(name);if(el)el.textContent=String(value??"—");};
-const token=()=>{try{return sessionStorage.getItem(TOKEN_KEY)||"";}catch(_){return"";}};
-const owner=()=>{try{return sessionStorage.getItem(ROLE_KEY)==="owner";}catch(_){return false;}};
-const saveToken=value=>{try{if(value)sessionStorage.setItem(TOKEN_KEY,value);else sessionStorage.removeItem(TOKEN_KEY);}catch(_){}};
+let traderBridgeRuntimeToken="";
+let traderBridgeRuntimeRole="";
+let traderBridgeRuntimeCapabilities=[];
+let traderBridgeRuntimeSource="";
+const REQUIRED_OPERATOR_CAPS=Object.freeze([
+  "okx.account.read","okx.orders.read","okx.fills.read","okx.fees.read","okx.ledger.read"
+]);
+const FORBIDDEN_OPERATOR_CAPS=new Set([
+  "security.read","scanner.write","book_mirror.publish","book_mirror.read",
+  "oracle_evidence.publish","oracle_evidence.read"
+]);
+const canonicalToken=()=>{try{return typeof atlasBridgeAuthToken==="function"?String(atlasBridgeAuthToken()||"").trim():"";}catch(_){return"";}};
+const token=()=>String(traderBridgeRuntimeToken||"").trim();
+const operatorSession=()=>Boolean(token()&&traderBridgeRuntimeRole==="operator");
+const clearLocalToken=()=>{traderBridgeRuntimeToken="";traderBridgeRuntimeRole="";traderBridgeRuntimeCapabilities=[];traderBridgeRuntimeSource="";};
+const saveLocalToken=(value,role="operator",capabilities=[],source="standalone")=>{
+  const next=String(value||"").trim();
+  if(!next){clearLocalToken();return false;}
+  traderBridgeRuntimeToken=next;
+  traderBridgeRuntimeRole=String(role||"");
+  traderBridgeRuntimeCapabilities=Array.isArray(capabilities)?[...capabilities]:[];
+  traderBridgeRuntimeSource=String(source||"");
+  return true;
+};
+async function verifyOperatorToken(candidate){
+  const next=String(candidate||"").trim();
+  if(!next)throw Object.assign(new Error("Session Operator absente"),{status:401});
+  const r=await fetch(BRIDGE+"/capabilities",{method:"GET",headers:{Accept:"application/json",Authorization:`Bearer ${next}`},cache:"no-store"});
+  let data=null;try{data=await r.json();}catch(_){}
+  if(!r.ok||data?.role!=="operator"||!Array.isArray(data?.capabilities))
+    throw Object.assign(new Error(data?.error||"Le Bridge n'a pas confirmé le rôle Operator"),{status:r.status||403});
+  for(const cap of REQUIRED_OPERATOR_CAPS)if(!data.capabilities.includes(cap))
+    throw new Error("Capacité Operator manquante : "+cap);
+  if(data.capabilities.some(cap=>FORBIDDEN_OPERATOR_CAPS.has(cap)))
+    throw new Error("Session Operator incohérente : capacité privilégiée refusée");
+  return data;
+}
+async function adoptCanonicalOperatorSession(){
+  const candidate=canonicalToken();
+  if(!candidate)return false;
+  try{
+    const verified=await verifyOperatorToken(candidate);
+    return saveLocalToken(candidate,"operator",verified.capabilities,"canonical");
+  }catch(_){return false;}
+}
 const fmt=value=>{const n=Number(value);if(!Number.isFinite(n))return"—";const digits=Math.abs(n)>0&&Math.abs(n)<1?16:8;return n.toLocaleString("fr-FR",{maximumFractionDigits:digits});};
 const shortError=error=>String(error?.message||error||"Erreur inconnue").replace(/\s+/g," ").slice(0,180);
 
@@ -51,16 +93,25 @@ async function bridge(path,{method="GET",body=null,auth=true,keepalive=false}={}
 }
 
 async function login(secret,{silent=false}={}){
-  const clean=String(secret||"");
-  if(clean.length<6)throw new Error("Mot de passe Aether Trust requis");
-  const response=await bridge("/auth/login",{method:"POST",body:{secret:clean},auth:false});
-  if(!response?.token)throw new Error("Le Bridge n'a pas retourné de session Aether Trust");
-  ctCycleAccount=null;ctCycleFills=null;ctCycleLedgers=null;ledgerCheckedAt=0;
-  saveToken(String(response.token));
-  try{sessionStorage.setItem(ROLE_KEY,"owner");}catch(_){}
-  window.dispatchEvent(new CustomEvent("agent-crypto:bridge-owner-session",{detail:{source:"trader-okx-account",bridge_version:response.bridge_version||null}}));
-  if(!silent)await refresh({force:true});
-  return response;
+  let clean=String(secret||"");
+  if(clean.length<6)throw new Error("Mot de passe Operator Aether Trust requis");
+  try{
+    const response=await bridge("/auth/login",{method:"POST",body:{role:"operator",secret:clean,client:"trader-operator"},auth:false});
+    const nextToken=String(response?.token||"").trim();
+    if(!nextToken||response?.role!=="operator")throw new Error("Le Bridge n'a pas confirmé la session Operator");
+    const verified=await verifyOperatorToken(nextToken);
+    clearLocalToken();
+    if(!saveLocalToken(nextToken,"operator",verified.capabilities,"standalone"))
+      throw new Error("Impossible de conserver la session Trader Operator en mémoire vive");
+    ctCycleAccount=null;ctCycleFills=null;ctCycleLedgers=null;ledgerCheckedAt=0;
+    window.dispatchEvent(new CustomEvent("agent-crypto:trader-operator-session",{detail:{source:"trader-okx-account",bridge_version:response.bridge_version||null,token_storage:"PAGE_RAM_ONLY",role:"operator"}}));
+    if(!silent)await refresh({force:true});
+    return response;
+  }finally{
+    clean="";
+    const input=q("secret");
+    if(input)input.value="";
+  }
 }
 
 function tradingRows(account){
@@ -95,7 +146,7 @@ function setState(state,message){
   p.dataset.state=state;
   text("state",message);
 }
-function showAuth(show,message="Session Aether Trust Bridge requise"){
+function showAuth(show,message="Session Operator Aether Trust requise"){
   const auth=q("auth");if(auth)auth.hidden=!show;
   if(show)text("authstatus",message);
 }
@@ -432,7 +483,7 @@ function updateCtClosedCycle(){
   const container=q('ctcyclebody');
   const status=q('ctcyclestatus');
   if(!container||!status)return;
-  if(!token()||!owner()){
+  if(!token()||!operatorSession()){
     status.textContent='Aether Trust requis';
     container.textContent='Connecte le Bridge pour lire ce rapprochement privé.';
     return;
@@ -478,8 +529,8 @@ function updateCapitalJourney(){
  const container=q('capitalpathbody');
  if(!q('capitalpath')?.open||!container)return;
  container.replaceChildren();
- if(!token()||!owner()){
-  container.textContent='Aether Trust requis : aucune donnée privée affichée.';
+ if(!token()||!operatorSession()){
+  container.textContent='Aether Trust Operator requis : aucune donnée privée affichée.';
   return;
  }
  const report=capitalJourneyReport({...lastCapitalEvidence,ledger:ledgerPosition,ledgerCheckedAt});
@@ -493,8 +544,8 @@ function updateBtcReading(){
   const brief=q("btcreading");
   if(!brief||!q("btcreadingdetails")?.open)return;
   brief.replaceChildren();
-  if(!token()||!owner()){
-    brief.textContent="Session Aether Trust requise : aucune lecture privée conservée pour ce rapport.";
+  if(!token()||!operatorSession()){
+    brief.textContent="Session Operator Aether Trust requise : aucune lecture privée conservée pour ce rapport.";
     return;
   }
   const report=btcPositionReport({
@@ -777,7 +828,7 @@ function ledgerPaint(results){
 
 async function refreshLedger(force=false){
   if(ledgerInFlight)return ledgerInFlight;
-  if(!token()){ledgerClear("Authentification Aether Trust nécessaire.");return false;}
+  if(!token()){ledgerClear("Authentification Operator Aether Trust nécessaire.");return false;}
   if(!force&&Date.now()-ledgerCheckedAt<LEDGER_REFRESH_MS)return true;
   text("ledgerstatus","Lecture des journaux financiers BTC puis EUR…");
   ledgerInFlight=(async()=>{
@@ -807,10 +858,11 @@ async function refreshLedger(force=false){
 
 async function refresh({force=false}={}){
   if(inflight&&!force)return inflight;
+  if(!token())await adoptCanonicalOperatorSession();
   const t=token();
   if(!t){
-    setState("locked",owner()?"AETHER TRUST ACTIF · SESSION BRIDGE À LIER":"AETHER TRUST REQUIS");
-    showAuth(true,owner()?"Entre une fois le mot de passe Aether Trust pour lier cette session navigateur au Bridge.":"Authentifie Aether Trust pour lire le compte OKX réel.");
+    setState("locked","AETHER TRUST OPERATOR REQUIS");
+    showAuth(true,"Authentifie le Trader avec le mot de passe Operator Aether Trust. Mot de passe non mémorisé.");
     return false;
   }
   setState("loading","LECTURE OKX RÉELLE…");
@@ -825,7 +877,7 @@ async function refresh({force=false}={}){
       void refreshLedger(force);
       return true;
     }catch(error){
-      if(error?.status===401){saveToken("");ctCycleAccount=null;ctCycleFills=null;ctCycleLedgers=null;lastCapitalEvidence=null;updateCapitalJourney();const inline=q("ctreading");if(inline){inline.hidden=true;inline.replaceChildren();}ledgerClear("Session Aether Trust expirée.");setState("locked","SESSION BRIDGE À RÉAUTHENTIFIER");showAuth(true,"La session Bridge n'est plus valide. Entre le mot de passe Aether Trust.");}
+      if(error?.status===401){clearLocalToken();ctCycleAccount=null;ctCycleFills=null;ctCycleLedgers=null;lastCapitalEvidence=null;updateCapitalJourney();const inline=q("ctreading");if(inline){inline.hidden=true;inline.replaceChildren();}ledgerClear("Session Aether Trust expirée.");setState("locked","SESSION BRIDGE À RÉAUTHENTIFIER");showAuth(true,"La session Operator n'est plus valide. Entre le mot de passe Operator Aether Trust.");}
       else{setState("error","OKX / BRIDGE INDISPONIBLE");text("updated",shortError(error));}
       return false;
     }finally{inflight=null;}
@@ -839,8 +891,8 @@ async function submitInlineAuth(event){
   const secret=String(input?.value||"");
   setSecretVisibility(false);
   if(button)button.disabled=true;
-  text("authstatus","Connexion Aether Trust au Bridge…");
-  try{await login(secret);if(input)input.value="";}
+  text("authstatus","Connexion Operator Aether Trust au Bridge…");
+  try{await login(secret);if(input)input.value="";text("authstatus","Session Operator active · token en RAM uniquement.");showAuth(false);}
   catch(error){text("authstatus",shortError(error));}
   finally{if(button)button.disabled=false;}
 }
@@ -860,14 +912,15 @@ function setSecretVisibility(visible){
 }
 
 function bindCanonicalTrust(){
-  const form=document.getElementById("atlasAccessForm"),input=document.getElementById("atlasAccessSecret");
-  if(!form||!input||form.dataset.okxBridgeSessionBound==="1")return false;
-  form.dataset.okxBridgeSessionBound="1";
-  form.addEventListener("submit",()=>{
-    const secret=String(input.value||"");
-    if(secret.length<6)return;
-    void login(secret,{silent:true}).then(()=>refresh({force:true})).catch(()=>{});
-  },true);
+  const p=panel();
+  if(!p||p.dataset.canonicalTrustBound==="1")return false;
+  p.dataset.canonicalTrustBound="1";
+  const refreshFromCanonical=()=>{
+    if(!traderBridgeRuntimeToken&&canonicalToken()&&p.open)
+      void adoptCanonicalOperatorSession().then(ok=>{if(ok)void refresh({force:true});});
+  };
+  window.addEventListener("pageshow",refreshFromCanonical,{passive:true});
+  window.addEventListener("focus",refreshFromCanonical,{passive:true});
   return true;
 }
 
@@ -877,17 +930,19 @@ function logoutBridge(){
   const capital=q("capitalpathbody");if(capital){capital.replaceChildren();capital.textContent="Session terminée : informations privées masquées.";}
   const inline=q("ctreading");
   if(inline){inline.hidden=true;inline.replaceChildren();}
-  const t=token();
-  if(!t){saveToken("");ledgerClear("Session terminée : journaux financiers masqués.");lastBtcAccount=null;currentBtcHeld=NaN;updateBtcReading();return;}
-  fetch(BRIDGE+"/auth/logout",{method:"POST",headers:{Accept:"application/json","Content-Type":"application/json",Authorization:`Bearer ${t}`},body:"{}",cache:"no-store",keepalive:true}).catch(()=>{});
-  saveToken("");
+  const localToken=String(traderBridgeRuntimeToken||"").trim();
+  const source=traderBridgeRuntimeSource;
+  if(localToken&&source==="standalone")
+    fetch(BRIDGE+"/auth/logout",{method:"POST",headers:{Accept:"application/json","Content-Type":"application/json",Authorization:`Bearer ${localToken}`},body:"{}",cache:"no-store",keepalive:true}).catch(()=>{});
+  clearLocalToken();
   lastBtcAccount=null;
   currentBtcHeld=NaN;
   lastSpotExecutions=0;
   for(const code of ["btc","ct","usdc","eur","positionvalue","pending","history","fills","fees"])
     text(code,"—");
   ledgerClear("Session terminée : journaux financiers masqués.");
-  setState("locked","AETHER TRUST REQUIS");
+  setState("locked","AETHER TRUST OPERATOR REQUIS");
+  showAuth(true,"Authentifie le Trader avec le mot de passe Operator Aether Trust. Mot de passe non mémorisé.");
 }
 
 function mount(){
@@ -996,7 +1051,7 @@ function mount(){
     '<article class="okx-card"><span>Historique Spot</span><b data-okx-history>—</b><small>Ordres Spot · 3 mois, hors achat PayPal</small></article>',
     '<article class="okx-card"><span>Exécutions Spot</span><b data-okx-fills>—</b><small>Transactions Spot · 3 mois, hors achat PayPal</small></article>',
     '<article class="okx-card"><span>Frais BTC-USDC</span><b data-okx-fees>—</b><small>tarification du compte</small></article>',
-    '</div><section class="okx-ledger" aria-label="Historique financier OKX en lecture seule"><div class="okx-ledger-head"><strong>HISTORIQUE DU COMPTE OKX</strong><button type="button" data-okx-ledgerrefresh>Actualiser l’historique</button></div><p role="status" data-okx-ledgerstatus>En attente de connexion.</p><div class="okx-ledger-summary" data-okx-ledgersummary hidden><strong data-okx-ledgersummarydate>—</strong><span data-okx-ledgersummaryeur>—</span><span>→</span><strong data-okx-ledgersummarybtc>—</strong><span>· Taux déduit : <b data-okx-ledgersummaryrate>—</b></span><small>Rapprochement indicatif des écritures OKX, pas une preuve du paiement externe ni du coût de toutes les acquisitions.</small></div><p data-okx-ledgerwarning></p><details class="okx-ledger-movements"><summary data-okx-ledgerdetailcount>Afficher les mouvements détaillés</summary><p class="okx-ledger-note">Chaque ligne correspond à une variation de solde, pas nécessairement à un achat distinct.</p><ul class="okx-ledger-results" data-okx-ledgerentries></ul></details><details class="okx-ledger-technical"><summary>Afficher les références et les sources OKX</summary><p data-okx-ledgercoverage>En attente de lecture.</p><ol data-okx-ledgerreferences></ol></details></section><form class="okx-auth" data-okx-auth hidden><small data-okx-authstatus>Aether Trust requis.</small><span class="okx-secret-field"><input data-okx-secret type="password" minlength="6" autocomplete="current-password" placeholder="Mot de passe Aether Trust"><button type="button" data-okx-reveal class="okx-secret-eye" aria-label="Afficher le mot de passe" aria-pressed="false" title="Afficher le mot de passe"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.7"/><path data-okx-eye-slash d="M3 21 21 3" hidden/></svg></button></span><button data-okx-connect type="submit">Connecter</button></form>',
+    '</div><section class="okx-ledger" aria-label="Historique financier OKX en lecture seule"><div class="okx-ledger-head"><strong>HISTORIQUE DU COMPTE OKX</strong><button type="button" data-okx-ledgerrefresh>Actualiser l’historique</button></div><p role="status" data-okx-ledgerstatus>En attente de connexion.</p><div class="okx-ledger-summary" data-okx-ledgersummary hidden><strong data-okx-ledgersummarydate>—</strong><span data-okx-ledgersummaryeur>—</span><span>→</span><strong data-okx-ledgersummarybtc>—</strong><span>· Taux déduit : <b data-okx-ledgersummaryrate>—</b></span><small>Rapprochement indicatif des écritures OKX, pas une preuve du paiement externe ni du coût de toutes les acquisitions.</small></div><p data-okx-ledgerwarning></p><details class="okx-ledger-movements"><summary data-okx-ledgerdetailcount>Afficher les mouvements détaillés</summary><p class="okx-ledger-note">Chaque ligne correspond à une variation de solde, pas nécessairement à un achat distinct.</p><ul class="okx-ledger-results" data-okx-ledgerentries></ul></details><details class="okx-ledger-technical"><summary>Afficher les références et les sources OKX</summary><p data-okx-ledgercoverage>En attente de lecture.</p><ol data-okx-ledgerreferences></ol></details></section><form class="okx-auth" data-okx-auth hidden autocomplete="off"><small data-okx-authstatus>Authentifie le Trader avec le profil Operator Aether Trust. Mot de passe non mémorisé.</small><span class="okx-secret-field"><input data-okx-secret type="password" minlength="6" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Mot de passe Operator Aether Trust · non mémorisé"><button type="button" data-okx-reveal class="okx-secret-eye" aria-label="Afficher le mot de passe" aria-pressed="false" title="Afficher le mot de passe"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.7"/><path data-okx-eye-slash d="M3 21 21 3" hidden/></svg></button></span><button data-okx-connect type="submit">Connecter</button></form>',
     '<div class="okx-foot"><b data-okx-bridge>Bridge local 8787 · OKX Private REST</b><span>Dernière lecture : <span data-okx-updated>—</span></span><button type="button" data-okx-refresh>Actualiser</button></div></div>'
   ].join("");
   const caseStudy=document.getElementById("traderOkbCaseStudy");
@@ -1009,17 +1064,17 @@ function mount(){
   p.querySelector("[data-okx-ctcycle]")?.addEventListener("toggle",event=>{
     if(!event.currentTarget.open)return;
     updateCtClosedCycle();
-    if(token()&&owner())void refreshLedger(false);
+    if(token()&&operatorSession())void refreshLedger(false);
   });
   p.querySelector("[data-okx-capitalpath]")?.addEventListener("toggle",event=>{
     if(!event.currentTarget.open)return;
     updateCapitalJourney();
-    if(token()&&owner())void refreshLedger(false);
+    if(token()&&operatorSession())void refreshLedger(false);
   });
   p.querySelector("[data-okx-btcreadingdetails]")?.addEventListener("toggle",event=>{
     if(!event.currentTarget.open)return;
     updateBtcReading();
-    if(token()&&owner())void refresh({force:true});
+    if(token()&&operatorSession())void refresh({force:true});
   });
   p.querySelector("[data-okx-analyze-ct]")?.addEventListener("click",async()=>{
     // Analyse ici, sous le compte OKX. Ni ouverture du panneau graphique,
@@ -1057,5 +1112,5 @@ function mount(){
 if(typeof module==="object"&&module.exports)module.exports=Object.freeze({btcPositionReport,btcQuantityChain,capitalJourneyReport,btcScenarioGrid});
 if(typeof document==="undefined")return;
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",mount,{once:true});else mount();
-globalThis.AgentCryptoTraderOkxAccount=Object.freeze({mount,refresh,login,logout:logoutBridge,read_only:true,bridge:BRIDGE,token_storage:"sessionStorage",okx_credentials_in_browser:false,real_orders:false});
+globalThis.AgentCryptoTraderOkxAccount=Object.freeze({mount,refresh,login,logout:logoutBridge,read_only:true,role:"operator",bridge:BRIDGE,token_storage:"PAGE_RAM_ONLY",password_storage:false,password_replay:false,canonical_session_reuse:true,standalone_login:true,administrator_grant:false,withdrawals:false,okx_credentials_in_browser:false,real_orders:false});
 })();

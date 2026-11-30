@@ -1,19 +1,19 @@
 {
-  "build": "40.6.719",
+  "build": "40.6.720",
   "surface": "trader",
-  "release": "TRADER SHARED ADMINISTRATOR 40.6.719 · PUBLIC MARKET AND RADAR HARMONIZATION",
-  "parent_trader_build": "40.6.640",
-  "administrator_base": "40.6.719",
+  "release": "TRADER OPERATOR 40.6.720 · STANDALONE AETHER TRUST R32 RC3 · PAGE-RAM TOKEN · OKX PRIVATE READ ONLY",
+  "parent_trader_build": "40.6.719",
+  "administrator_base": "40.6.720",
   "market_core": "38.15.11",
-  "published": true,
-  "status": "PUBLISHED_PENDING_FIREFOX",
+  "published": false,
+  "status": "UPLOAD_READY_PENDING_FIREFOX",
   "terrain_verified": false,
-  "operator_validation": "PENDING_FIREFOX_EXTERNAL_FICHE",
+  "operator_validation": "PENDING_FIREFOX_TRADER_OPERATOR_STANDALONE_AUTH_40_6_720",
   "execution": "disabled",
   "real_orders": false,
   "architecture": {
     "decision": "Trader is no longer a parallel application. It mounts the exact Administrator page/runtime and filters presentation only.",
-    "runtime": "administrator/index.html inside same-origin Trader frame",
+    "runtime": "administrator/index.html?surface=trader&view=intermediate&profile=yohan inside same-origin Trader frame",
     "core_owner": "current shared Administrator runtime remains the live owner of Graphique, Market, Lecture Technique and Math Core",
     "additive_owners": [
       "administrator/js/graph-native-usd.js",
@@ -25,7 +25,7 @@
     "trader_adapter": "trader/trader-runtime-mirror.js",
     "trader_adapter_role": "presentation filter only",
     "visible_runtime_surfaces": [
-      "Trader header: TRADER · 40.6.623 + Prix live Binance + theme Metal/Glass + Administrator arrow",
+      "Trader header: TRADER · 40.6.720 + Prix live Binance + theme Metal/Glass + Operator arrow",
       "Minimum nav: Livecheck + Marché + Graphique + Aether dynamic status",
       "Native status lane: Relancer + Rafraîchir + Décision + Sources + Chronos",
       "Graphique + Lecture Technique: native fullscreen/F11 geometry",
@@ -58,9 +58,9 @@
     "custom_trader_market_engine_loaded": false,
     "custom_trader_math_engine_loaded": false,
     "legacy_trader_files": "remain in repository for history but are not loaded by trading-desk.html",
-    "storage": "exact same origin/localStorage/IndexedDB as Administrator because the live runtime is Administrator itself",
+    "storage": "Trader Operator bearer is page-RAM only; no sessionStorage/localStorage password or bearer persistence",
     "network": "exact same network behavior and error handling as Administrator runtime",
-    "bridge": "exact same Bridge/OKX owners as Administrator runtime",
+    "bridge": "Aether Trust R32 RC3 / Bridge 1.9.26 / Backend 1.4.6; role=operator; private OKX READ ONLY",
     "read_only": true,
     "real_orders": false
   },
@@ -128,16 +128,16 @@
     "merge_commit": "repository_history_authority",
     "github_pages": "repository_actions_authority",
     "persistent_folder": "coordination/inter_ai_dialogues/agent_crypto",
-    "zip": "AGENT_CRYPTO_LABORATOIRE.zip (workflow artifact pending build and Firefox validation)",
-    "javascript_syntax": "CI_REQUIRED"
+    "zip": "SEVEN_HEAVEN_TRADER_OPERATOR_40_6_720_FINAL_UPLOAD_READY.zip",
+    "javascript_syntax": "PASS_LOCAL_NODE_CHECK"
   },
   "stop_gate": {
     "no_real_order": true,
     "no_new_exchange_key": true,
     "no_aether_thread": true,
-    "administrator_business_logic_modified": true,
+    "administrator_business_logic_modified": false,
     "administrator_presentation_modified": false,
-    "terrain": "PENDING_FIREFOX_EXTERNAL_FICHE"
+    "terrain": "PENDING_FIREFOX_TRADER_OPERATOR_40_6_720"
   },
   "next": [
     "Panneau Explorer retiré; reprendre extension des données historiques et leur lecture dans Graphique/Trader sans recréer Market.",
@@ -609,5 +609,42 @@
     "placement": "existing_traderYoannOperatorSection_bottom_handoff",
     "new_top_navigation": false,
     "master_trader_untouched": true
+  },
+  "aether_trust_operator_406720": {
+    "enabled": true,
+    "role": "operator",
+    "bridge_control_center": "R32 RC3",
+    "bridge_version": "1.9.26",
+    "backend_version": "1.4.6",
+    "standalone_login": true,
+    "standalone_login_route": "/auth/login role=operator",
+    "canonical_session_reuse": true,
+    "canonical_session_reuse_requires_capability_verification": true,
+    "required_private_capabilities": [
+      "okx.account.read",
+      "okx.orders.read",
+      "okx.fills.read",
+      "okx.fees.read",
+      "okx.ledger.read"
+    ],
+    "forbidden_privileged_capabilities": [
+      "security.read",
+      "scanner.write",
+      "book_mirror.publish",
+      "book_mirror.read",
+      "oracle_evidence.publish",
+      "oracle_evidence.read"
+    ],
+    "token_storage": "PAGE_RAM_ONLY",
+    "password_storage": false,
+    "password_replay": false,
+    "session_storage": false,
+    "local_storage_bearer": false,
+    "administrator_grant": false,
+    "withdrawals": false,
+    "real_orders": false,
+    "okx_private_read_only": true,
+    "yohan_profile_preserved": true,
+    "tradus_preserved": true
   }
 }

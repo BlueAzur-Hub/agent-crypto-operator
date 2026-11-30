@@ -1,6 +1,6 @@
 (()=>{
 "use strict";
-const BUILD="40.6.719";
+const BUILD="40.6.720";
 const frame=document.getElementById("traderInterfaceRuntime");
 const status=document.getElementById("traderBootstrapStatus");
 if(!frame)return;
@@ -17,8 +17,8 @@ function mount(){
   // Same Operator profile as the Yoann Interface. Presentation metadata never
   // creates an Administrator session or changes the Bridge role.
   for(const [id,source] of [
-    ["erithYohanOperatorLayer0","../administrator/js/yohan-operator-profile.js"],
-    ["erithYohanOperatorLayer1","../administrator/js/yohan-operator-bridge-client.js"]
+    ["erithYohanOperatorLayer0","../administrator/js/yohan-operator-profile.js?v=40.6.720&rev=operator-trader-r32rc3"],
+    ["erithYohanOperatorLayer1","../administrator/js/yohan-operator-bridge-client.js?v=40.6.720&rev=operator-trader-r32rc3"]
   ]){
     if(doc.getElementById(id))continue;
     const script=doc.createElement("script");
@@ -61,8 +61,8 @@ function mount(){
     adminLink.href="../administrator/yohan.html";
     adminLink.target="_top";
     adminLink.rel="noopener";
-    adminLink.setAttribute("aria-label","Ouvrir Administrator");
-    adminLink.setAttribute("title","Ouvrir Administrator");
+    adminLink.setAttribute("aria-label","Ouvrir Operator");
+    adminLink.setAttribute("title","Ouvrir Operator");
   }
 
   const marketSwitch=doc.getElementById("atlasMarketDomainSwitch");
@@ -104,7 +104,7 @@ function mount(){
   if(!doc.getElementById("traderOkxAccountScript")){
     const script=doc.createElement("script");
     script.id="traderOkxAccountScript";
-    script.src=new URL("../trader/trader-okx-account.js?feature=okx-position-fr-fix&rev=trust-eye-20261105",doc.baseURI).href;
+    script.src=new URL("../trader/trader-okx-account.js?feature=okx-position-fr-fix&v=40.6.720&rev=operator-standalone-aether-20261130",doc.baseURI).href;
     doc.head.appendChild(script);
   }
   if(!doc.getElementById("traderHistoricalPanelScript")){
